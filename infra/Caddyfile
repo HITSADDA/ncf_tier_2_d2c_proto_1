@@ -1,0 +1,119 @@
+# Caddyfile — reverse proxy for the Tier 2 D2C monorepo (local / single-host dev).
+#
+# Routing (host-based, works with `docker compose up`):
+#   http://storefront.localhost  -> storefront (Next.js, :3000)
+#   http://admin.localhost       -> admin dashboard (Next.js, :3001)
+#   http://api.localhost         -> API (Fastify/Express, :4000)
+#   http://localhost             -> storefront (default site, :80)
+#   http://localhost/api/*       -> API (so the storefront can call /api/* on the
+#                                   same origin in local dev without CORS)
+#
+# Add these hostnames to /etc/hosts if your OS does not resolve *.localhost:
+#   127.0.0.1  storefront.localhost admin.localhost api.localhost
+# (Most modern systems already resolve *.localhost to 127.0.0.1.)
+#
+# In production, replace `*.localhost` with real domains, e.g.:
+#   store.example.com { reverse_proxy storefront:3000 }
+#   admin.example.com { reverse_proxy admin:3001 }
+#   api.example.com   { reverse_proxy api:4000 }
+# and let Caddy issue TLS certificates automatically (it does so by default
+# for public hostnames). Do not enable TLS for `.localhost` names.
+#
+# Inside the compose network the upstreams are reachable by service name
+# (storefront / admin / api). The port numbers below are the *container*
+# ports, not the host-mapped ports in docker-compose.yml.
+
+# Shared snippets — imported into every site block below.
+(security-headers) {
+	header {
+		# Clickjacking protection.
+		X-Frame-Options "SAMEORIGIN"
+		# MIME-sniffing protection.
+		X-Content-Type-Options "nosniff"
+		# Referrer policy: send origin only on cross-origin requests.
+		Referrer-Policy "strict-origin-when-cross-origin"
+		# Restrict powerful browser features the shop does not need.
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		# Baseline XSS / content protections. Tighten Content-Security-Policy
+		# per-app once the storefront/admin CSP is finalised upstream.
+		Content-Security-Policy "default-src 'self'; img-src 'self' data: https:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' https:; connect-src 'self' https:; frame-ancestors 'self'"
+		# HSTS — only meaningful over HTTPS; harmless on plain HTTP.
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		# Hide the server header.
+		-Server
+	}
+}
+
+(compression) {
+	# Prefer zstd, fall back to gzip. Caddy negotiates with the client.
+	encode zstd gzip
+}
+
+# ---------------------------------------------------------------------------
+# Default site — http://localhost serves the storefront.
+# ---------------------------------------------------------------------------
+:80 {
+	import security-headers
+	import compression
+
+	# Same-origin API calls from the storefront in local dev.
+	handle /api/* {
+		reverse_proxy api:4000
+	}
+
+	handle {
+		reverse_proxy storefront:3000
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}
+
+# ---------------------------------------------------------------------------
+# Storefront — http://storefront.localhost
+# ---------------------------------------------------------------------------
+storefront.localhost {
+	import security-headers
+	import compression
+
+	reverse_proxy storefront:3000
+
+	log {
+		output stdout
+		format console
+	}
+}
+
+# ---------------------------------------------------------------------------
+# Admin dashboard — http://admin.localhost
+# ---------------------------------------------------------------------------
+admin.localhost {
+	import security-headers
+	import compression
+
+	reverse_proxy admin:3001
+
+	log {
+		output stdout
+		format console
+	}
+}
+
+# ---------------------------------------------------------------------------
+# API — http://api.localhost
+# ---------------------------------------------------------------------------
+api.localhost {
+	import security-headers
+	import compression
+
+	# The API sets its own CORS policy (see CORS_ALLOWED_ORIGINS in
+	# .env.example); Caddy does not add CORS headers here.
+	reverse_proxy api:4000
+
+	log {
+		output stdout
+		format console
+	}
+}

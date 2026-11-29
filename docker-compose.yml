@@ -1,0 +1,159 @@
+# Docker Compose — Tier 2 D2C monorepo (local / single-host dev).
+#
+#   docker compose up --build
+#
+# Services:
+#   postgres   :5432  PostgreSQL 16 (data in the `pgdata` volume)
+#   redis      :6379  Redis 7
+#   api        :4000  API (Fastify/Express + Prisma)
+#   storefront :3000  Customer storefront (Next.js)
+#   admin      :3001  Admin dashboard (Next.js)
+#   caddy      :80/:443 reverse proxy — http://storefront.localhost,
+#                        http://admin.localhost, http://api.localhost
+#
+# All services share the isolated `ecommerce_net` bridge network and talk
+# to each other by service name (postgres, redis, api, storefront, admin).
+# Copy `.env.example` to `.env` first; compose loads it automatically and
+# each app service also reads it via `env_file`.
+#
+# NOTE: this file is for local development. For production, pin image tags,
+# use managed Postgres/Redis, inject secrets via a secret manager (not a
+# checked-in .env), and do not publish the database ports (5432/6379).
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: ncf-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ncf}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ncf_password}
+      POSTGRES_DB: ${POSTGRES_DB:-ncf_d2c}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ncf} -d ${POSTGRES_DB:-ncf_d2c}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - ecommerce_net
+
+  redis:
+    image: redis:7-alpine
+    container_name: ncf-redis
+    restart: unless-stopped
+    # Persist data across restarts; remove the volume line for a purely
+    # ephemeral cache.
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    networks:
+      - ecommerce_net
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: ncf-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      # Inside the compose network, hosts are service names, not localhost.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ncf}:${POSTGRES_PASSWORD:-ncf_password}@postgres:5432/${POSTGRES_DB:-ncf_d2c}?schema=public
+      REDIS_URL: redis://redis:6379
+      PORT: "4000"
+    ports:
+      - "${API_PORT:-4000}:4000"
+    networks:
+      - ecommerce_net
+
+  storefront:
+    build:
+      context: .
+      dockerfile: apps/storefront/Dockerfile
+    container_name: ncf-storefront
+    restart: unless-stopped
+    depends_on:
+      - api
+    env_file:
+      - .env
+    environment:
+      PORT: "3000"
+      NEXTAUTH_URL: http://storefront.localhost
+      NEXT_PUBLIC_API_URL: http://api.localhost
+      INTERNAL_API_URL: http://api:4000
+    ports:
+      - "${STOREFRONT_PORT:-3000}:3000"
+    networks:
+      - ecommerce_net
+
+  admin:
+    build:
+      context: .
+      dockerfile: apps/admin/Dockerfile
+    container_name: ncf-admin
+    restart: unless-stopped
+    depends_on:
+      - api
+    env_file:
+      - .env
+    environment:
+      PORT: "3001"
+      NEXTAUTH_URL: http://admin.localhost
+      NEXT_PUBLIC_API_URL: http://api.localhost
+      INTERNAL_API_URL: http://api:4000
+    ports:
+      - "${ADMIN_PORT:-3001}:3001"
+    networks:
+      - ecommerce_net
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: ncf-caddy
+    restart: unless-stopped
+    depends_on:
+      - api
+      - storefront
+      - admin
+    ports:
+      - "${CADDY_HTTP_PORT:-80}:80"
+      - "${CADDY_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - ecommerce_net
+
+networks:
+  ecommerce_net:
+    driver: bridge
+    name: ncf-ecommerce-net
+
+volumes:
+  pgdata:
+    name: ncf-pgdata
+  redisdata:
+    name: ncf-redisdata
+  caddy_data:
+    name: ncf-caddy-data
+  caddy_config:
+    name: ncf-caddy-config

@@ -1,0 +1,17 @@
+# Root .dockerignore — keeps build contexts small and secrets out of images.
+# Each app Dockerfile also relies on `turbo prune`, which needs the whole
+# workspace; these patterns only exclude files prune never needs.
+**/node_modules
+**/dist
+**/.next
+**/.turbo
+**/coverage
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+pgdata
+redisdata

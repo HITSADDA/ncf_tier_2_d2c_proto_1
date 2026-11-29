@@ -1,0 +1,27 @@
+{
+  "dependencies": {
+    "zod": "^3.23.8"
+  },
+  "description": "Shared TypeScript types and Zod schemas for the Nova Code Forge Tier 2 D2C monorepo. Imported by apps/api, apps/storefront and apps/admin as @ncf/shared-types. Do not rename this package without updating every workspace that imports it.",
+  "devDependencies": {
+    "typescript": "^5.6.3"
+  },
+  "exports": {
+    ".": {
+      "default": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "main": "./dist/index.js",
+  "name": "@ncf/shared-types",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "clean": "rm -rf dist *.tsbuildinfo",
+    "dev": "tsc -p tsconfig.json --watch",
+    "lint": "echo \"no lint rules for shared-types yet\"",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "types": "./dist/index.d.ts",
+  "version": "0.1.0"
+}

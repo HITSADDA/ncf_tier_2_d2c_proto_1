@@ -1,0 +1,7 @@
+# pnpm workspace definition.
+# This file is the authoritative workspace list for pnpm (package.json
+# "workspaces" mirrors it for tooling that only reads package.json).
+# Keep the two in sync.
+packages:
+  - "apps/*"
+  - "packages/*"
